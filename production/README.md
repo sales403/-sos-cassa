@@ -1,3 +1,3 @@
-# SOS Rider — sorgente consolidata
+# SOS Rider — sorgente ufficiale
 
-Frontend 11.5.18 derivato dal deployment 11.5.17 e backend 11.4.4 derivato dal deployment 11.4.3. Tariffario indipendente: `sos-4band-20261118`. Configurazione e diciture staging conservate fino al cutover. Non cancellare dati o versioni precedenti. Questa cartella è la sorgente consolidata per il prossimo rilascio; non modificare le copie storiche.
+Frontend 11.5.19, backend 11.4.4, tariffario sos-4band-20261118. URL app: https://app.sosrider.it/. Il Worker pubblico sos-rider-app usa il binding di servizio API verso il backend V11 esistente e conserva il database operativo. Il nome interno del backend è storico; non creare un secondo database. Il frontend precedente rimane disponibile per esportare dati locali e per rollback. Verificare recupero password e notifiche su dispositivo. Aggiornare solo production/ per le release app.

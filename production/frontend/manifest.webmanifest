@@ -1,7 +1,7 @@
 {
-  "name": "SOS Rider V11 STAGING",
-  "short_name": "SOS V11 Test",
-  "description": "Ambiente di test SOS Rider V11 Dispatch",
+  "name": "SOS Rider Carpi-Soliera",
+  "short_name": "SOS Rider",
+  "description": "Preventivi, consegne, tracking e Area Rider",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -19,5 +19,5 @@
       "type": "image/png"
     }
   ],
-  "id": "./?env=staging-v11"
+  "id": "./"
 }

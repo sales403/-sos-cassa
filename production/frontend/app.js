@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 
-const APP_VERSION = '11.5.18-pricing-compat';
+const APP_VERSION = '11.5.19-production';
 const KEY = 'sosRiderUnifiedV10';
 const V9_KEY = 'sosRiderUnifiedV9';
 const OLD_KEY = 'sosRiderGestV7';
@@ -107,7 +107,7 @@ function migrateAndLoad(){
   }catch(e){ console.warn('Migrazione dati non riuscita', e); }
 }
 
-function apiBase(){ return String(state.settings.apiBase || DEFAULT_API).replace(/\/+$/,''); }
+function apiBase(){ return PUBLIC_CONFIG.environment==='production' ? DEFAULT_API : String(state.settings.apiBase || DEFAULT_API).replace(/\/+$/,''); }
 function authHeaders(extra={}){ const h={'Accept':'application/json','Content-Type':'application/json',...extra}; if(authSession?.access_token) h.Authorization='Bearer '+authSession.access_token; return h; }
 function riderHeaders(){ return authHeaders(); }
 
@@ -313,12 +313,12 @@ async function loginEmail(){
 }
 async function signupClient(){
   const st=$('signupStatus');st.className='status-line';st.textContent='Creazione account…';
-  try{const sb=await getSupabase();const email=$('signupEmail').value.trim(),password=$('signupPassword').value,name=clampText($('signupName').value,80),phone=digits($('signupPhone').value);const accountType=$('signupAccountType')?.value==='private'?'private':'business';if(!name)throw new Error('Inserisci nome locale/richiedente.');if(phone.length<9)throw new Error('Inserisci un telefono valido.');if(!email||password.length<8)throw new Error('Email valida e password di almeno 8 caratteri.');const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:'https://sales403.github.io/-sos-cassa/?hub=login',data:{display_name:name,phone,account_type:accountType}}});if(error)throw error;if(data.session){authSession=data.session;authUser=data.user;await loadMyProfile();await updateMyProfile({displayName:name,phone});st.className='status-line ok';st.textContent='✓ Account creato.';setTimeout(openClient,150);}else{st.className='status-line ok';st.textContent='✓ Account creato. Controlla la tua email per confermarlo, poi accedi.';}}
+  try{const sb=await getSupabase();const email=$('signupEmail').value.trim(),password=$('signupPassword').value,name=clampText($('signupName').value,80),phone=digits($('signupPhone').value);const accountType=$('signupAccountType')?.value==='private'?'private':'business';if(!name)throw new Error('Inserisci nome locale/richiedente.');if(phone.length<9)throw new Error('Inserisci un telefono valido.');if(!email||password.length<8)throw new Error('Email valida e password di almeno 8 caratteri.');const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:'https://app.sosrider.it/?hub=login',data:{display_name:name,phone,account_type:accountType}}});if(error)throw error;if(data.session){authSession=data.session;authUser=data.user;await loadMyProfile();await updateMyProfile({displayName:name,phone});st.className='status-line ok';st.textContent='✓ Account creato.';setTimeout(openClient,150);}else{st.className='status-line ok';st.textContent='✓ Account creato. Controlla la tua email per confermarlo, poi accedi.';}}
   catch(e){st.className='status-line error';st.textContent='⚠ '+(e.message||e)}
 }
 async function forgotPassword(){
   const email=$('authEmail').value.trim();if(!email){$('authStatus').className='status-line error';$('authStatus').textContent='Inserisci prima la tua email.';return;}
-  try{const sb=await getSupabase();const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://sales403.github.io/-sos-cassa/?hub=login'});if(error)throw error;$('authStatus').className='status-line ok';$('authStatus').textContent='✓ Email di recupero inviata.';}catch(e){$('authStatus').className='status-line error';$('authStatus').textContent='⚠ '+e.message}
+  try{const sb=await getSupabase();const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://app.sosrider.it/?hub=login'});if(error)throw error;$('authStatus').className='status-line ok';$('authStatus').textContent='✓ Email di recupero inviata.';}catch(e){$('authStatus').className='status-line error';$('authStatus').textContent='⚠ '+e.message}
 }
 async function loginPasskey(){
   const st=$('authStatus');st.className='status-line';st.textContent='Apro la passkey…';
@@ -556,7 +556,7 @@ async function setupBackgroundPush({askPermission=true}={}){
   if(!key)throw new Error('Chiave Web Push non configurata.');
   const expected=base64UrlToUint8Array(key);
   let sub=await reg.pushManager.getSubscription();
-  // Chiave di staging ruotata: le sottoscrizioni precedenti non sono più valide.
+  // Chiave Web Push ruotata: le sottoscrizioni precedenti non sono più valide.
   if(sub){
     const actualKey=sub.options?.applicationServerKey;
     const actual=actualKey?new Uint8Array(actualKey):null;
