@@ -1,6 +1,6 @@
 # SOS Rider — sorgente ufficiale di produzione
 
-Frontend 11.5.19, backend 11.4.4, tariffario `sos-4band-20261118`.
+Frontend 11.5.20, backend 11.4.4, tariffario `sos-4band-20261118`.
 
 - App ufficiale: https://app.sosrider.it/ — Worker `sos-rider-app`.
 - Sito ufficiale: https://sosrider.it/ — Worker `sos-cassa`, sorgente `site/` sul ramo `main` (commit 07be1313b8c1e67d714b07a1ec598c0241b4002c).
@@ -10,6 +10,10 @@ Frontend 11.5.19, backend 11.4.4, tariffario `sos-4band-20261118`.
 
 ## Build app
 Da `production/`: `node build-worker.mjs`, poi `npx wrangler deploy --config wrangler.production.json`. Prima del deploy controllare la versione attiva e verificare la configurazione Cloudflare. Non modificare la configurazione del backend o i dati durante un aggiornamento frontend.
+
+## Correzione WhatsApp 11.5.20
+
+Il QR app separa locale, cliente, telefoni e indirizzi. L’import accetta anche il vecchio modello e richiede di verificare i pagamenti ambigui. Il tariffario e il backend non cambiano.
 
 ## Stato delle verifiche
 HTTP 200 per app, API, disponibilità, manifest e QR; API me senza autenticazione 401; preventivo sintetico e-bike 0,47 km EUR 4,50; caricamento app e pulsanti verificati. Non sono stati creati ordini. Restano da verificare login reale, allowlist redirect Supabase per registrazione/recupero password, notifiche push su smartphone e ciclo consegna completo.

@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 
-const APP_VERSION = '11.5.19-production';
+const APP_VERSION = '11.5.20-production';
 const KEY = 'sosRiderUnifiedV10';
 const V9_KEY = 'sosRiderUnifiedV9';
 const OLD_KEY = 'sosRiderGestV7';
@@ -1509,18 +1509,47 @@ function settleRestaurant(name){
 function closeCurrentShift(){const s=currentShift();if(!s)return;const active=state.orders.some(o=>o.shiftId===s.id&&!['delivered','cancelled'].includes(o.status));if(active){alert('Chiudi prima le consegne attive.');return;}if(!confirm('Chiudere il turno attuale?'))return;s.status='closed';s.endAt=nowIso();state.currentShiftId=null;saveState();renderRiderAll()}
 
 // ---------- WhatsApp fallback parser ----------
-const LABELS = ['Nome destinatario','Destinatario','Nome cliente','Cliente','Tel destinatario','Telefono destinatario','Tel cliente','Telefono cliente','Telefono','Indirizzo destinatario','Indirizzo consegna','Consegna','Indirizzo','Nome locale','Locale','Ristorante','Pizzeria','Tel locale','Telefono locale','Indirizzo locale','Indirizzo ritiro','Ritiro','Ordine pronto','Orario ritiro','Ritiro previsto','Pronto alle','Contenuto','Servizio','Pagamento','Importo ordine','Totale ordine','Tariffa SOS','Tariffa consegna','Costo consegna','Prezzo','Note'];
-function sanitizeWa(raw){return String(raw||'').replace(/\uFFFD/g,' ').replace(/[�]+/g,' ').replace(/\r/g,'\n').replace(/\*+/g,'*').replace(/\s+\n/g,'\n').trim();}
-function splitLabelledMessage(raw){
-  let text=sanitizeWa(raw).replace(/\n+/g,' ');
-  const labelPattern=[...LABELS].sort((a,b)=>b.length-a.length).map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
-  text=text.replace(new RegExp(`\\s*\\*?(${labelPattern})\\s*:?\\*?\\s*`,'gi'),'\n$1: ');
-  const rows={};
-  text.split('\n').map(s=>s.trim()).filter(Boolean).forEach(line=>{const m=line.match(/^([^:]{2,30}):\s*(.*)$/);if(m)rows[m[1].trim().toLowerCase()]=m[2].trim();});
+const LABELS = ['Nome destinatario','Destinatario','Nome cliente','Cliente','Tel destinatario','Telefono destinatario','Tel cliente','Telefono cliente','Telefono','Indirizzo destinatario','Indirizzo consegna','Consegna','Destinazione','Indirizzo','Nome locale','Locale/ritiro','Locale','Ristorante','Pizzeria','Tel locale','Telefono locale','Indirizzo locale','Indirizzo ritiro','Ritiro','Ordine pronto','Orario ritiro','Ritiro previsto','Pronto alle','Orario','Contenuto','Servizio','Mezzo','Pagamento','Somma da riscuotere','Importo ordine','Totale ordine','Tariffa SOS','Tariffa consegna','Costo consegna','Prezzo','Note'];
+function sanitizeWa(raw){return String(raw||'').replace(/\uFFFD/g,' ').replace(/\r\n?/g,'\n').trim();}
+function splitLabelledMessage(text){
+  const labels=[...LABELS].sort((a,b)=>b.length-a.length).map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
+  const label=String.raw`\**[ \t]*(${labels})[ \t]*\**[ \t]*:[ \t]*\**[ \t]*`;
+  const start=new RegExp('^'+label,'i');
+  const rows=Object.create(null);
+  let current='';
+  // Respect line boundaries. Inline fields are supported for old one-line messages,
+  // but must use a colon; words such as “Pizzeria” in values are not field markers.
+  const lines=text.split('\n').map(s=>s.trim());
+  if(lines.length===1){
+    const inline=new RegExp('(^|[ \\t;|]+)'+label,'gi');
+    const matches=[...lines[0].matchAll(inline)];
+    for(let i=0;i<matches.length;i++){
+      const m=matches[i],key=m[2].toLowerCase();
+      rows[key]=lines[0].slice(m.index+m[0].length,key==='note'?undefined:matches[i+1]?.index).trim();
+      if(key==='note')break;
+    }
+    return rows;
+  }
+  for(const line of lines){
+    const m=line.match(start);
+    if(m){current=m[1].toLowerCase();rows[current]=line.slice(m[0].length).trim();}
+    else if(line&&current)rows[current]+=(rows[current]?' ':'')+line;
+  }
   return rows;
 }
+function legacyWaPickup(value){
+  const street=/^(?:via|viale|piazza|p\.?zza|corso|strada|largo|vicolo)\s+.+\d/i;
+  const line=String(value||'').trim();
+  if(street.test(line))return {restaurant:'',address:line};
+  const separator=/(?:[,;–—]|\s-\s)\s*/g;
+  for(const match of line.matchAll(separator)){
+    const address=line.slice(match.index+match[0].length);
+    if(street.test(address))return {restaurant:line.slice(0,match.index).trim(),address};
+  }
+  return {restaurant:'',address:''};
+}
 function detectVehicle(text){const t=String(text||'').toLowerCase();if(/moto|express/.test(t))return'moto';if(/auto|cargo/.test(t))return'auto';if(/e-?bike|ebike|economy|standard|bici/.test(t))return'ebike';return'ebike'}
-function detectPayment(text){const t=String(text||'').toLowerCase();if(/contant|cash|incass/.test(t))return'cash';if(/pos|carta|bancomat/.test(t))return'pos';return'paid'}
+function detectPayment(text){const t=String(text||'').toLowerCase();if(/gi[aà]\s+pagat|prepagat|^pagat[oa]$/.test(t))return'paid';if(/contant|cash|incass/.test(t))return'cash';if(/\bpos\b|carta|bancomat/.test(t))return'pos';return''}
 function waPickupTime(text){
   const t=String(text||'').toLowerCase();
   const now=new Date();
@@ -1549,12 +1578,19 @@ function parseWa(raw){
   const rows=splitLabelledMessage(clean), get=(...ks)=>{for(const k of ks){const v=rows[k.toLowerCase()];if(v)return v;}return''};
   const moneyFrom=x=>{const m=String(x||'').match(/(\d{1,4}(?:[.,]\d{1,2})?)/);return m?Number(m[1].replace(',','.')):0};
   const labelled=Object.keys(rows).length>0;
+  const legacyPickup=legacyWaPickup(get('Locale/ritiro'));
+  const collect=get('Somma da riscuotere');
+  const paymentText=get('Pagamento');
+  const collectionAmount=moneyFrom(collect);
+  const knownPayment=detectPayment(paymentText||(!labelled?clean:''));
+  // An amount explicitly owed is cash, but contradictory fields require review.
+  const payment=collectionAmount>0?(knownPayment&&knownPayment!=='cash'?'':'cash'):knownPayment||detectPayment(collect);
 
-  let restaurant=get('Nome locale','Locale','Ristorante','Pizzeria');
-  let pickupAddress=get('Indirizzo locale','Indirizzo ritiro','Ritiro');
+  let restaurant=get('Nome locale','Locale','Ristorante','Pizzeria')||legacyPickup.restaurant;
+  let pickupAddress=get('Indirizzo locale','Indirizzo ritiro','Ritiro')||legacyPickup.address;
   let customer=get('Nome destinatario','Destinatario','Nome cliente','Cliente');
   let phone=digits(get('Tel destinatario','Telefono destinatario','Tel cliente','Telefono cliente','Telefono'));
-  let address=get('Indirizzo destinatario','Indirizzo consegna','Consegna','Indirizzo');
+  let address=get('Indirizzo destinatario','Indirizzo consegna','Consegna','Destinazione','Indirizzo');
 
   // Messaggio libero/minimale: nome + telefono + servizio + indirizzo = DESTINATARIO.
   if(!labelled){
@@ -1572,7 +1608,7 @@ function parseWa(raw){
     if(!customer&&candidates.length)customer=candidates[0];
   }
 
-  const ready=waPickupTime(get('Ordine pronto','Orario ritiro','Ritiro previsto','Pronto alle')||clean);
+  const ready=waPickupTime(get('Ordine pronto','Orario ritiro','Ritiro previsto','Pronto alle','Orario')||(!labelled?clean:''));
   return {
     restaurant,
     restaurantPhone:get('Telefono locale','Tel locale'),
@@ -1581,9 +1617,9 @@ function parseWa(raw){
     customer,
     phone,
     address,
-    vehicle:detectVehicle(get('Servizio')||clean),
-    payment:detectPayment(get('Pagamento')||clean),
-    orderTotal:moneyFrom(get('Importo ordine','Totale ordine')),
+    vehicle:detectVehicle(get('Servizio','Mezzo')||(!labelled?clean:'')),
+    payment,
+    orderTotal:collectionAmount||moneyFrom(get('Importo ordine','Totale ordine')),
     fee:moneyFrom(get('Tariffa SOS','Tariffa consegna','Costo consegna','Prezzo')),
     notes:get('Note'),
     quickRecipient:!labelled
@@ -1637,7 +1673,7 @@ function renderWaParsed(d){
     <label>Telefono<input id="mPPhone" inputmode="tel" value="${esc(d.phone||'')}"></label>
     <div class="full"><label>Indirizzo consegna<input id="mPAddress" autocomplete="off" value="${esc(d.address||'')}"></label><div id="mPAddressSuggestions" class="suggestions wa-address-suggestions hidden"></div><small id="mPAddressStatus" class="status-line" aria-live="polite"></small></div>
     <label>Servizio<select id="mPVehicle"><option value="ebike" ${d.vehicle==='ebike'?'selected':''}>Economy E-bike</option><option value="moto" ${d.vehicle==='moto'?'selected':''}>Moto Express</option><option value="auto" ${d.vehicle==='auto'?'selected':''}>Auto Cargo</option></select></label>
-    <label>Pagamento<select id="mPPayment"><option value="paid" ${d.payment==='paid'?'selected':''}>Già pagato</option><option value="cash" ${d.payment==='cash'?'selected':''}>Contanti da incassare</option><option value="pos" ${d.payment==='pos'?'selected':''}>POS locale</option></select></label>
+    <label>Pagamento<select id="mPPayment"><option value="" ${!d.payment?'selected':''}>Da verificare</option><option value="paid" ${d.payment==='paid'?'selected':''}>Già pagato</option><option value="cash" ${d.payment==='cash'?'selected':''}>Contanti da incassare</option><option value="pos" ${d.payment==='pos'?'selected':''}>POS locale</option></select></label>
     <label>Importo ordine<input id="mPOrderTotal" type="number" min="0" step="0.01" value="${num(d.orderTotal)||''}"></label>
     <label>Tariffa concordata (€)<input id="mPFee" placeholder="Usa il calcolo automatico" type="number" min="0" step="0.01" value="${num(d.fee)||''}"></label>
     <label class="full">Note<textarea id="mPNotes" rows="2">${esc(d.notes||'')}</textarea></label>
@@ -1659,13 +1695,18 @@ function renderWaParsed(d){
   const updateSummary=()=>{
     const fee=effectiveFee(),readyToQuote=!!(pickup&&delivery&&ready.value);
     const cash=payment.value==='cash'?cents(orderTotal.value)/100:0;
-    const amountKnown=payment.value!=='cash'||cash>0;
+    const amountKnown=!!payment.value&&(payment.value!=='cash'||cash>0);
     createButton.disabled=quotePending||!(readyToQuote&&fee&&amountKnown);
     summary.innerHTML=fee&&readyToQuote?`<div class="rider-balance-row"><span>Totale consegna SOS</span><b>${money(fee)}</b></div>
       ${quote?`<small>${quote.distanceKm.toFixed(2)} km · base ${money(quote.base)}${quote.lateFee?' · serale '+money(quote.lateFee):''}${quote.weatherFee?' · meteo '+money(quote.weatherFee):''}${agreedFee()?' · tariffa effettiva concordata':''}</small>`:''}
       ${payment.value==='cash'?`<div class="rider-balance-row"><span>Contanti per il locale</span><b>${cash?money(cash):'Inserisci l’importo'}</b></div>`:''}`:'';
     share.classList.toggle('hidden',!(readyToQuote&&fee));
-    if(!readyToQuote||!fee){share.removeAttribute('href');return;}
+    if(!readyToQuote||!fee||!amountKnown){
+      share.removeAttribute('href');
+      share.setAttribute('aria-disabled','true');
+      $('mPRecipientHint').textContent=readyToQuote&&fee?'Verifica il pagamento e, per i contanti, inserisci l’importo.':'';
+      return;
+    }
     const recipient=localeWhatsAppNumber($('mPRestaurantPhone').value);
     $('mPRecipientHint').textContent=recipient?'Bozza per '+$('mPRestaurant').value.trim()+' · +'+recipient:'Inserisci un numero WhatsApp valido del locale per aprire la sua chat.';
     share.textContent='APRI BOZZA AL LOCALE';
@@ -1675,7 +1716,7 @@ function renderWaParsed(d){
     share.href='https://wa.me/'+recipient+'?text='+encodeURIComponent(text);
   };
   share.addEventListener('click',e=>{
-    if(!share.hasAttribute('href')){e.preventDefault();$('mPRestaurantPhone').focus();return;}
+    if(!share.hasAttribute('href')){e.preventDefault();(!payment.value?payment:payment.value==='cash'&&!cents(orderTotal.value)?orderTotal:$('mPRestaurantPhone')).focus();return;}
     rememberLocalePhone($('mPRestaurant').value,$('mPRestaurantPhone').value);
   });
   $('mPRestaurantPhone').addEventListener('input',updateSummary);
